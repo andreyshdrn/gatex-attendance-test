@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GP Rating Bot — посещаемость</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 16px/1.4 system-ui, sans-serif;
+      color: #191d20;
+      background: #fdfdfd;
+      --line: #e8e8e8;
+      --soft: #f3f3f3;
+      --muted: #6d6f70;
+      --ink: #191d20;
+    }
+    * { box-sizing: border-box }
+    body { margin: 0 }
+    main {
+      width: min(100% - 24px, 712px);
+      margin: 28px auto;
+      padding: clamp(17px, 3vw, 22px);
+      border: 1px solid var(--line);
+      border-radius: 21px;
+    }
+    header { display: flex; align-items: center; gap: 12px; padding-bottom: 24px; border-bottom: 1px solid var(--line) }
+    h1 { font-size: 1.12rem; margin: 0 }
+    .subtitle { margin: 2px 0 0; color: var(--muted) }
+    .avatar { display: grid; place-items: center; flex: 0 0 58px; height: 58px; border-radius: 50%; background: #1d9aca }
+    .robot { width: 20px; height: 14px; border: 2px solid white; border-radius: 5px; position: relative }
+    .robot::before { content: ''; position: absolute; background: white; width: 2px; height: 3px; top: -5px; left: 7px }
+    .robot::after { content: ''; position: absolute; background: white; width: 3px; height: 3px; border-radius: 50%; top: 4px; left: 3px; box-shadow: 7px 0 white }
+    fieldset { border: 0; margin: 0; min-width: 0; padding: 0 }
+    .greeting { background: var(--soft); border-radius: 15px; padding: 16px 14px; margin: 24px 0 9px }
+    .session { display: flex; gap: 12px; align-items: center; min-height: 45px; cursor: pointer }
+    .session input {
+      appearance: none; flex: 0 0 25px; width: 25px; height: 25px; margin: 0;
+      border: 1px solid #dedfe0; border-radius: 50%; background: #fdfdfd;
+    }
+    .session input:checked { border: 9px solid var(--ink) }
+    .session.single { margin: 0; cursor: default; font-weight: 600 }
+    .date { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 22px 0 -12px; color: var(--muted) }
+    .date input { padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; color: var(--ink); background: white; font: inherit }
+    [hidden] { display: none !important }
+    .participants { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 26px }
+    h2 { font-size: 1.05rem; font-weight: 560; margin: 0 0 16px }
+    .picker { display: grid; grid-template-columns: 44px minmax(88px, 120px) 44px; column-gap: clamp(10px, 4vw, 24px); align-items: center; justify-content: center }
+    .wheel {
+      display: grid; grid-template-rows: 45px 72px 45px; align-items: center;
+      text-align: center; touch-action: none; user-select: none; cursor: ns-resize; border-radius: 10px;
+      font-size: 2.65rem; line-height: 1; font-weight: 650; font-variant-numeric: tabular-nums;
+    }
+    .adjacent { color: #909293 }
+    .current { display: grid; place-items: center; height: 72px; border: 1px solid var(--line); border-radius: 10px; font-size: 2.75rem }
+    button { font: inherit; cursor: pointer }
+    .step { border: 1px solid #dfe0e0; color: var(--muted); background: transparent; border-radius: 50%; width: 44px; height: 44px; font-size: 1.45rem }
+    .step:disabled { opacity: .4; cursor: default }
+    input[type=range] {
+      appearance: none; display: block; width: 100%; height: 28px; margin: 15px 0;
+      background: var(--soft); border-radius: 100px; cursor: pointer;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      appearance: none; width: 24px; height: 24px; background: white; border: 1px solid #dfe0e0;
+      border-radius: 50%; box-shadow: 0 1px 3px #0002;
+    }
+    input[type=range]::-moz-range-thumb { width: 22px; height: 22px; background: white; border: 1px solid #dfe0e0; border-radius: 50% }
+    .send {
+      display: block; width: 100%; min-height: 45px; border: 0; border-radius: 999px;
+      background: var(--ink); color: white; padding: 8px 14px;
+    }
+    button:focus-visible, input:focus-visible, .wheel:focus-visible { outline: 2px solid #1d9aca; outline-offset: 3px }
+    .note, .status { margin: 14px 0 0; color: var(--muted); font-size: .9rem }
+    .status { color: var(--ink) }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap }
+    @media (max-width: 410px) {
+      main { margin: 12px auto }
+      header { padding-bottom: 18px }
+      .greeting { margin-top: 18px }
+      .participants { padding-top: 20px; margin-top: 14px }
+    }
+  </style>
+  <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="avatar" aria-hidden="true"><span class="robot"></span></span>
+      <div><h1>GP Rating Bot</h1><p class="subtitle">Бот учёта групповых программ</p></div>
+    </header>
+    <form id="report">
+      <label class="date" id="date-field" hidden>Дата занятия <input type="date" id="report-date"></label>
+      <fieldset aria-labelledby="greeting">
+        <p class="greeting" id="greeting">Добрый день! Выбери занятие, которое ты провела.</p>
+        <div id="sessions"></div>
+      </fieldset>
+      <section class="participants" aria-labelledby="count-title">
+        <h2 id="count-title">Количество участников</h2>
+        <div class="picker">
+          <button class="step" id="minus" type="button" aria-label="Уменьшить количество">−</button>
+          <div class="wheel" id="wheel" tabindex="0" role="spinbutton" aria-labelledby="count-title" aria-valuemin="0" aria-valuemax="50" aria-valuenow="18">
+            <span class="adjacent" id="next" aria-hidden="true">19</span>
+            <output class="current" id="current" aria-hidden="true">18</output>
+            <span class="adjacent" id="previous" aria-hidden="true">17</span>
+          </div>
+          <button class="step" id="plus" type="button" aria-label="Увеличить количество">+</button>
+        </div>
+        <label class="visually-hidden" for="slider">Ползунок количества участников</label>
+        <input id="slider" type="range" min="0" max="50" step="1" value="18">
+        <button class="send" type="submit">Отправить посещаемость</button>
+        <p class="status" id="status" role="status" hidden></p>
+      </section>
+      <p class="note" id="note">Демо за 2 декабря. Можно выбрать занятие и проверить отправку. Рабочий журнал не обновляется.</p>
+    </form>
+  </main>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      const app = window.Telegram?.WebApp;
+      app?.ready();
+      const inTelegram = Boolean(app && app.platform !== 'unknown' && typeof app.sendData === 'function');
+      const form = document.querySelector('#report');
+      const wheel = document.querySelector('#wheel');
+      const slider = document.querySelector('#slider');
+      const current = document.querySelector('#current');
+      const before = document.querySelector('#previous');
+      const after = document.querySelector('#next');
+      const minus = document.querySelector('#minus');
+      const plus = document.querySelector('#plus');
+      const status = document.querySelector('#status');
+      const greeting = document.querySelector('#greeting');
+      const sessions = document.querySelector('#sessions');
+      const dateInput = document.querySelector('#report-date');
+      const participants = document.querySelector('.participants');
+      const maximum = Number(slider.max);
+      const drafts = new Map();
+      const demoSlots = [
+        ['GX-028', 3, 540, 'Тренировка с петлями (TRX)'],
+        ['GX-035', 3, 1080, 'Тренировка с петлями (TRX)'],
+        ['GX-037', 3, 1140, 'Базовый атлетизм'],
+      ];
+      const demoDate = '2026-12-02';
+      const fragment = new URLSearchParams(location.hash.slice(1));
+      const work = fragment.has('work');
+      let profile;
+      if (work) {
+        try {
+          const encoded = fragment.get('work').replace(/-/g, '+').replace(/_/g, '/');
+          const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
+          const data = JSON.parse(new TextDecoder().decode(bytes));
+          if (Number.isInteger(data.cutoff) && data.ends && Array.isArray(data.slots) && data.slots.every(row =>
+            Array.isArray(row) && /^GX-\d{3,}$/.test(row[0]) &&
+            Number.isInteger(row[1]) && row[1] >= 1 && row[1] <= 7 &&
+            Number.isInteger(row[2]) && row[2] >= 0 && row[2] < 1440 &&
+            typeof row[3] === 'string' && Number.isInteger(row[4]) &&
+            (row[5] === null || Number.isInteger(row[5]))
+          )) profile = data;
+        } catch {
+          // A malformed or truncated button link cannot be used to send a report.
+        }
+      }
+      const moscowDate = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Moscow' });
+      const moscowMinute = () => {
+        const parts = new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Europe/Moscow', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+        }).formatToParts(new Date());
+        return Number(parts.find(p => p.type === 'hour').value) * 60 +
+          Number(parts.find(p => p.type === 'minute').value);
+      };
+      let today = moscowDate();
+      let activeDate = work ? today : demoDate;
+      let activeSlot = '';
+      let activeLabel = '';
+      let count = 0;
+      const draftKey = () => activeDate + '|' + activeSlot;
+
+      function update(value) {
+        count = Math.max(0, Math.min(maximum, value));
+        drafts.set(draftKey(), count);
+        current.value = count;
+        before.textContent = count > 0 ? count - 1 : '';
+        after.textContent = count < maximum ? count + 1 : '';
+        slider.value = count;
+        wheel.setAttribute('aria-valuenow', count);
+        minus.disabled = count === 0;
+        plus.disabled = count === maximum;
+        status.hidden = true;
+      }
+
+      const nameOf = slot => {
+        const time = String(Math.floor(slot[2] / 60)).padStart(2, '0') + ':' + String(slot[2] % 60).padStart(2, '0');
+        return time + ' — ' + slot[3];
+      };
+
+      function availableSlots() {
+        const day = Date.parse(activeDate + 'T00:00:00Z');
+        const serial = day / 86400000 + 25569;
+        const slotParam = new URLSearchParams(location.search).get('slot');
+        return work
+          ? (profile?.slots ?? []).filter(slot => serial >= profile.cutoff && activeDate === today &&
+              slot[1] === (new Date(day).getUTCDay() || 7) && slot[4] <= serial &&
+              (slot[5] === null || slot[5] >= serial) &&
+              Number.isInteger(profile.ends[slot[0]]) && moscowMinute() >= profile.ends[slot[0]])
+          : demoSlots.filter(slot => !slotParam || slot[0] === slotParam);
+      }
+      let visibleSignature = '';
+      function render() {
+        const previousSlot = activeSlot;
+        sessions.replaceChildren();
+        activeSlot = '';
+        activeLabel = '';
+        const available = availableSlots();
+        visibleSignature = available.map(slot => slot[0]).join('|');
+        participants.hidden = available.length === 0;
+        if (!available.length) {
+          greeting.textContent = work && !profile
+            ? 'Запроси новую кнопку командой /report.'
+            : 'На сегодня нет завершённых занятий для отметки.';
+          return;
+        }
+        greeting.textContent = available.length === 1
+          ? 'Укажи посещаемость занятия.'
+          : 'Выбери занятие, которое нужно отметить.';
+        for (const [index, slot] of available.entries()) {
+          const description = document.createElement('span');
+          description.textContent = nameOf(slot);
+          const session = document.createElement(available.length === 1 ? 'p' : 'label');
+          session.className = available.length === 1 ? 'session single' : 'session';
+          if (available.length > 1) {
+            const radio = document.createElement('input');
+            radio.type = 'radio';
+            radio.name = 'session';
+            radio.value = slot[0];
+            radio.checked = previousSlot ? slot[0] === previousSlot : index === 0;
+            session.append(radio);
+          }
+          session.append(description);
+          sessions.append(session);
+        }
+        const selected = available.find(slot => slot[0] === previousSlot) ?? available[0];
+        if (previousSlot && !available.some(slot => slot[0] === previousSlot)) {
+          const first = sessions.querySelector('input');
+          if (first) first.checked = true;
+        }
+        activeSlot = selected[0];
+        activeLabel = nameOf(selected);
+        update(drafts.get(draftKey()) ?? 0);
+      }
+
+      if (work) {
+        document.querySelector('#note').textContent = 'Отчёт будет обработан при следующей синхронизации Gate X.';
+        setInterval(() => {
+          const next = moscowDate();
+          if (next !== today) { today = next; activeDate = next; }
+          if (availableSlots().map(slot => slot[0]).join('|') !== visibleSignature) render();
+        }, 30000);
+      }
+      form.addEventListener('change', event => {
+        if (event.target.name !== 'session') return;
+        activeSlot = event.target.value;
+        activeLabel = event.target.nextElementSibling.textContent;
+        update(drafts.get(draftKey()) ?? 0);
+      });
+      minus.addEventListener('click', () => update(count - 1));
+      plus.addEventListener('click', () => update(count + 1));
+      slider.addEventListener('input', () => update(slider.valueAsNumber));
+      wheel.addEventListener('keydown', event => {
+        const values = { ArrowUp: count + 1, ArrowDown: count - 1, Home: 0, End: maximum };
+        if (Object.hasOwn(values, event.key)) {
+          event.preventDefault();
+          update(values[event.key]);
+        }
+      });
+      let wheelDistance = 0;
+      wheel.addEventListener('wheel', event => {
+        event.preventDefault();
+        wheelDistance -= event.deltaY * (event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? 80 : 1);
+        const steps = Math.trunc(wheelDistance / 28);
+        if (steps) {
+          wheelDistance -= steps * 28;
+          update(count + steps);
+        }
+      }, { passive: false });
+      let gesture;
+      wheel.addEventListener('pointerdown', event => {
+        if (!event.isPrimary || event.button !== 0) return;
+        gesture = { id: event.pointerId, y: event.clientY, count };
+        wheel.setPointerCapture(event.pointerId);
+      });
+      wheel.addEventListener('pointermove', event => {
+        if (gesture?.id === event.pointerId) {
+          update(gesture.count + Math.trunc((event.clientY - gesture.y) / 22));
+        }
+      });
+      wheel.addEventListener('lostpointercapture', () => { gesture = undefined; });
+
+      form.addEventListener('submit', event => {
+        event.preventDefault();
+        if (!activeSlot) return;
+        if (inTelegram) {
+          app.sendData(JSON.stringify({ type: work ? 'gatex-attendance' : 'gatex-demo',
+            date: activeDate, slot: activeSlot, attendees: count }));
+          return;
+        }
+        status.textContent = 'Демо · ' + activeLabel + ' · участников: ' + count;
+        status.hidden = false;
+      });
+      if (!inTelegram && !work) {
+        drafts.set(demoDate + '|GX-028', 18);
+      }
+      render();
+    });
+  </script>
+</body>
+</html>
